@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D 旋转木马环形图片轮播 · GitHub Pages 纯前端</title>
+<style>
+/* ==========================================================================
+   0. 全局变量与重置
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* 卡片尺寸 / 圆柱半径：卡片沿圆周排布时的关键参数（8 张卡片，每张步进 45°） */
+:root {
+  --card-w: 240px;
+  --card-h: 340px;
+  --radius: 320px;      /* 圆柱半径：半径 ≈ (卡宽/2) / tan(π/8)，再留一些间距 */
+  --step: 45deg;        /* 每张卡片之间的旋转角：360° / 8 = 45° */
+}
+
+html, body { height: 100%; }
+
+body {
+  font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: var(--page-bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: background .6s ease, color .6s ease;
+}
+
+/* 动态背景画布（粒子 / 星空），固定在页面最底层 */
+#bgCanvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   1. 视觉风格组：5 套主题（通过 body[data-theme="xxx"] 切换整套变量）
+   ========================================================================== */
+
+/* 主题 1：暗黑高级风 */
+body[data-theme="dark"] {
+  --page-bg:
+    radial-gradient(1200px 800px at 18% -10%, #1c2436 0%, transparent 60%),
+    radial-gradient(1000px 700px at 95% 110%, #241b34 0%, transparent 55%),
+    linear-gradient(160deg, #0a0c11, #0d1017);
+  --text: #e9ecf4;
+  --muted: #98a0b6;
+  --panel-bg: rgba(255, 255, 255, .045);
+  --panel-border: rgba(255, 255, 255, .09);
+  --btn-bg: rgba(255, 255, 255, .07);
+  --accent: #6c8cff;
+  --accent2: #a06cff;
+  --card-bg: linear-gradient(160deg, #1c2230, #10141d);
+  --card-border: 1px solid rgba(255, 255, 255, .10);
+  --card-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+  --track-color: rgba(255, 255, 255, .12);
+}
+
+/* 主题 2：玻璃拟态毛玻璃风 */
+body[data-theme="glass"] {
+  --page-bg:
+    radial-gradient(900px 700px at 15% 20%, rgba(142, 197, 252, .9) 0%, transparent 60%),
+    radial-gradient(900px 700px at 85% 80%, rgba(224, 195, 252, .9) 0%, transparent 60%),
+    linear-gradient(135deg, #a8d4f0, #d9c8f5);
+  --text: #1f2a3a;
+  --muted: #5a6b82;
+  --panel-bg: rgba(255, 255, 255, .34);
+  --panel-border: rgba(255, 255, 255, .62);
+  --btn-bg: rgba(255, 255, 255, .5);
+  --accent: #4a7cff;
+  --accent2: #8a5cff;
+  --card-bg: rgba(255, 255, 255, .28);
+  --card-border: 1px solid rgba(255, 255, 255, .65);
+  --card-shadow: 0 20px 50px rgba(80, 110, 180, .25);
+  --track-color: rgba(255, 255, 255, .55);
+}
+
+/* 主题 3：清新治愈风 */
+body[data-theme="fresh"] {
+  --page-bg:
+    radial-gradient(900px 700px at 20% 10%, #fdf1dc 0%, transparent 60%),
+    radial-gradient(900px 700px at 85% 90%, #dff5ec 0%, transparent 55%),
+    linear-gradient(160deg, #fdf6ec, #eef9f2 50%, #e8f4fb);
+  --text: #33413a;
+  --muted: #7b8b84;
+  --panel-bg: rgba(255, 255, 255, .60);
+  --panel-border: rgba(255, 255, 255, .9);
+  --btn-bg: rgba(255, 255, 255, .78);
+  --accent: #35b89a;
+  --accent2: #f2b866;
+  --card-bg: linear-gradient(160deg, #ffffff, #f3fbf6);
+  --card-border: 1px solid rgba(255, 255, 255, .9);
+  --card-shadow: 0 18px 45px rgba(90, 150, 130, .18);
+  --track-color: rgba(53, 184, 154, .2);
+}
+
+/* 主题 4：赛博朋克微光风 */
+body[data-theme="cyber"] {
+  --page-bg:
+    radial-gradient(900px 600px at 15% 10%, rgba(255, 0, 128, .20) 0%, transparent 60%),
+    radial-gradient(900px 600px at 85% 90%, rgba(0, 240, 255, .18) 0%, transparent 60%),
+    linear-gradient(160deg, #07030f, #0d0620);
+  --text: #e6faff;
+  --muted: #7f8bb0;
+  --panel-bg: rgba(10, 6, 25, .55);
+  --panel-border: rgba(0, 240, 255, .25);
+  --btn-bg: rgba(0, 240, 255, .08);
+  --accent: #00f0ff;
+  --accent2: #ff2bd6;
+  --card-bg: linear-gradient(160deg, rgba(20, 10, 40, .92), rgba(8, 4, 20, .96));
+  --card-border: 1px solid rgba(0, 240, 255, .35);
+  --card-shadow: 0 0 30px rgba(0, 240, 255, .14), 0 24px 60px rgba(0, 0, 0, .6);
+  --track-color: rgba(0, 240, 255, .22);
+}
+
+/* 主题 5：简约轻奢风 */
+body[data-theme="luxury"] {
+  --page-bg:
+    radial-gradient(1000px 700px at 25% 0%, #f8f3e8 0%, transparent 60%),
+    linear-gradient(160deg, #f5f1e8, #ece5d8);
+  --text: #2c2a26;
+  --muted: #8a8172;
+  --panel-bg: rgba(255, 252, 245, .70);
+  --panel-border: rgba(176, 141, 79, .30);
+  --btn-bg: rgba(176, 141, 79, .10);
+  --accent: #b08d4f;
+  --accent2: #8a6a3a;
+  --card-bg: linear-gradient(160deg, #fffdf8, #f3ecdd);
+  --card-border: 1px solid rgba(176, 141, 79, .35);
+  --card-shadow: 0 22px 50px rgba(120, 95, 50, .18);
+  --track-color: rgba(176, 141, 79, .22);
+}
+
+/* ==========================================================================
+   2. 页面头部
+   ========================================================================== */
+header {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  padding: 26px 16px 6px;
+}
+header h1 {
+  font-size: clamp(22px, 3.4vw, 34px);
+  letter-spacing: .08em;
+  font-weight: 700;
+}
+header h1 em {
+  font-style: normal;
+  color: var(--accent);
+  transition: color .6s ease;
+}
+
+/* ==========================================================================
+   3. 整体布局：左侧轮播主体 + 右侧控制面板（移动端改为上下排列）
+   ========================================================================== */
+.layout {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 10px 24px 28px;
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.stage-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding-top: 6px;
+}
+
+/* ==========================================================================
+   4. 轮播核心：透视舞台 + preserve-3d 环形容器
+   ========================================================================== */
+.stage {
+  position: relative;
+  width: 100%;
+  height: 470px;
+  perspective: 1400px;            /* 透视：产生近大远小的 3D 纵深感 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;             /* 允许触摸拖拽旋转，禁止浏览器默认滑动手势 */
+  user-select: none;
+  cursor: grab;
+}
+.stage:active { cursor: grabbing; }
+
+/* 环形容器：所有卡片挂载在内，只修改它的 rotateY 即可整体旋转 */
+.ring {
+  position: relative;
+  width: var(--card-w);
+  height: var(--card-h);
+  transform-style: preserve-3d;   /* 关键：让子元素保持 3D 空间 */
+  transition: transform .5s cubic-bezier(.4, 0, .2, 1);
+  will-change: transform;
+}
+/* 开启“弹性阻尼平滑动画”时的过渡曲线（带回弹过冲） */
+.ring.elastic { transition: transform 1s cubic-bezier(.34, 1.4, .5, 1); }
+/* 拖拽过程中关闭过渡，避免跟手延迟 */
+.ring.no-anim { transition: none; }
+
+/* 单张卡片：用 CSS 变量 --d 计算圆周位置 */
+.card {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(calc(var(--d) * 45deg)) translateZ(var(--radius));
+  transform-style: preserve-3d;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;    /* 隐藏背面，避免图片镜像颠倒 */
+}
+
+/* 卡片内层：承载 tilt 视差 / 悬浮上浮等附加变换（避免和卡片的定位 transform 冲突） */
+.card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--card-bg);
+  border: var(--card-border);
+  box-shadow: var(--card-shadow);
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(var(--lift, 0px));
+  transition: transform .35s ease, box-shadow .35s ease;
+}
+/* 卡片悬浮上浮：开启特效后，鼠标悬停时沿 Z 轴浮起 */
+.ring.fx-lift .card:hover { --lift: 18px; }
+
+/* 主图：铺满整张卡片（object-fit: cover），允许裁掉边缘，保证卡片无留白 */
+.card-inner img.main {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;                     /* 默认透明，加载完成后淡入 */
+  transition: opacity .8s ease;
+}
+.card-inner img.main.loaded { opacity: 1; }
+/* 关闭“图片淡入加载动画”时直接显示 */
+.ring.fx-no-fade .card-inner img.main { opacity: 1; transition: none; }
+
+/* 卡片底部信息条：叠加在图片之上，带渐变遮罩保证文字可读 */
+.card-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 42px 18px 14px;
+  font-size: 14px;
+  letter-spacing: .05em;
+  color: #fff;
+  background: linear-gradient(to top, rgba(0, 0, 0, .62), rgba(0, 0, 0, 0));
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .5);
+}
+.card-caption span:first-child {
+  font-size: 22px;
+  font-weight: 700;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 卡片流光边框（conic-gradient + 旋转角度动画）---- */
+@property --ga { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.ring.fx-glow .card-inner::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 22px;
+  padding: 2px;
+  background: conic-gradient(from var(--ga, 0deg),
+      var(--accent), transparent 25%, var(--accent2) 50%, transparent 75%, var(--accent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          mask-composite: exclude;
+  animation: gaSpin 4s linear infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+@keyframes gaSpin { from { --ga: 0deg; } to { --ga: 360deg; } }
+
+/* ==========================================================================
+   5. 左右切换箭头 与 底部圆点指示器
+   ========================================================================== */
+.arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-bg);
+  color: var(--text);
+  -webkit-backdrop-filter: blur(8px);
+          backdrop-filter: blur(8px);
+  cursor: pointer;
+  font-size: 20px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all .25s ease;
+  z-index: 5;
+}
+.arrow:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 20px var(--accent);
+}
+.arrow.prev { left: 6px; }
+.arrow.next { right: 6px; }
+/* 关闭箭头开关时隐藏 */
+.stage.hide-arrows .arrow { display: none; }
+
+.dots {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.dots.hide { display: none; }
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--panel-border);
+  background: var(--btn-bg);
+  cursor: pointer;
+  transition: all .3s ease;
+}
+.dot:hover { transform: scale(1.2); }
+.dot.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.35);
+  box-shadow: 0 0 12px var(--accent);
+}
+
+.counter { font-size: 13px; color: var(--muted); letter-spacing: .1em; }
+
+/* ==========================================================================
+   6. 控制面板（4 个模块 + 一键重置）
+   ========================================================================== */
+.panel {
+  width: 360px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  -webkit-backdrop-filter: blur(14px);
+          backdrop-filter: blur(14px);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .18);
+}
+.panel::-webkit-scrollbar { width: 8px; }
+.panel::-webkit-scrollbar-thumb { background: var(--track-color); border-radius: 4px; }
+
+.module { margin-bottom: 20px; }
+.module:last-of-type { margin-bottom: 14px; }
+.module h2 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  color: var(--muted);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.module h2::before {
+  content: '';
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.btn-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 13px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: var(--btn-bg);
+  color: var(--text);
+  cursor: pointer;
+  transition: all .22s ease;
+  font-family: inherit;
+  letter-spacing: .02em;
+}
+.btn:hover { transform: translateY(-1px); border-color: var(--accent); }
+.btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 16px var(--accent);
+}
+.btn-upload { overflow: hidden; position: relative; }
+
+.input-row { display: flex; gap: 8px; margin-top: 10px; }
+.input-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: var(--btn-bg);
+  color: var(--text);
+  outline: none;
+  font-family: inherit;
+  transition: border-color .2s ease;
+}
+.input-row input[type="text"]:focus { border-color: var(--accent); }
+
+.reset-row { border-top: 1px solid var(--panel-border); padding-top: 14px; }
+.btn-reset {
+  width: 100%;
+  padding: 11px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  transition: all .25s ease;
+  font-family: inherit;
+}
+.btn-reset:hover { background: var(--accent); color: #fff; box-shadow: 0 6px 20px var(--accent); }
+
+/* 隐藏原生 file 输入框，用 label 模拟按钮 */
+#fileInput { display: none; }
+
+/* ==========================================================================
+   7. 轻提示 Toast
+   ========================================================================== */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%) translateY(20px);
+  padding: 10px 20px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(0, 0, 0, .78);
+  border: 1px solid var(--panel-border);
+  -webkit-backdrop-filter: blur(8px);
+          backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: all .35s ease;
+  z-index: 99;
+  max-width: 88vw;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ==========================================================================
+   8. 响应式适配：移动端面板移到底部，卡片与按钮自动缩放换行
+   ========================================================================== */
+@media (max-width: 1100px) {
+  .layout { flex-direction: column; align-items: center; }
+  .panel {
+    width: 100%;
+    max-width: 720px;
+    position: static;
+    max-height: none;
+    align-self: center;
+  }
+}
+@media (max-width: 640px) {
+  :root { --card-w: 172px; --card-h: 244px; --radius: 214px; }
+  .stage { height: 350px; perspective: 1000px; }
+  .layout { padding: 6px 14px 22px; gap: 16px; }
+  .arrow { width: 40px; height: 40px; font-size: 17px; }
+  .btn { padding: 7px 11px; font-size: 12px; }
+  header p { font-size: 12px; }
+}
+</style>
+</head>
+<body data-theme="dark">
+
+<!-- 动态背景画布：粒子 / 星空（默认关闭，由控制面板开启） -->
+<canvas id="bgCanvas"></canvas>
+
+<!-- ===================== 页面头部 ===================== -->
+<header>
+  <h1>3D <em>旋转木马</em> 环形图片轮播</h1>
+</header>
+
+<div class="layout">
+  <!-- ===================== 轮播主体 ===================== -->
+  <div class="stage-wrap">
+    <div class="stage" id="stage">
+      <div class="ring" id="ring"><!-- 卡片由 JS 生成 --></div>
+      <button class="arrow prev" id="prevBtn" aria-label="上一张">&#8249;</button>
+      <button class="arrow next" id="nextBtn" aria-label="下一张">&#8250;</button>
+    </div>
+    <div class="dots" id="dots"></div>
+    <div class="counter" id="counter">1 / 8</div>
+  </div>
+
+  <!-- ===================== 控制面板 ===================== -->
+  <aside class="panel">
+
+    <!-- 模块 1：视觉风格组（单选） -->
+    <section class="module">
+      <h2>模块 1 · 视觉风格（单选）</h2>
+      <div class="btn-grid">
+        <button class="btn theme-btn active" data-theme-btn="dark">暗黑高级风</button>
+        <button class="btn theme-btn" data-theme-btn="glass">玻璃拟态毛玻璃风</button>
+        <button class="btn theme-btn" data-theme-btn="fresh">清新治愈风</button>
+        <button class="btn theme-btn" data-theme-btn="cyber">赛博朋克微光风</button>
+        <button class="btn theme-btn" data-theme-btn="luxury">简约轻奢风</button>
+      </div>
+    </section>
+
+    <!-- 模块 2：交互细节组（多选开关） -->
+    <section class="module">
+      <h2>模块 2 · 交互细节（可多选）</h2>
+      <div class="btn-grid">
+        <button class="btn active" data-interaction="auto">自动循环轮播</button>
+        <button class="btn active" data-interaction="drag">鼠标拖拽旋转</button>
+        <button class="btn" data-interaction="wheel">鼠标滚轮控制旋转</button>
+        <button class="btn active" data-interaction="hoverPause">鼠标悬停暂停轮播</button>
+        <button class="btn active" data-interaction="arrows">左右切换箭头</button>
+        <button class="btn active" data-interaction="dots">底部圆点指示器</button>
+        <button class="btn active" data-interaction="damping">弹性阻尼平滑动画</button>
+      </div>
+    </section>
+
+    <!-- 模块 3：额外增强效果组（可叠加） -->
+    <section class="module">
+      <h2>模块 3 · 额外增强效果（可叠加）</h2>
+      <div class="btn-grid">
+        <button class="btn" data-effect="particles">粒子动态背景</button>
+        <button class="btn" data-effect="stars">星空背景</button>
+        <button class="btn" data-effect="glowBorder">卡片流光边框</button>
+        <button class="btn" data-effect="tilt">卡片视差倾斜</button>
+        <button class="btn" data-effect="hoverLift">卡片悬浮上浮</button>
+        <button class="btn active" data-effect="fadein">图片淡入加载动画</button>
+      </div>
+    </section>
+
+    <!-- 模块 4：图片上传管理 -->
+    <section class="module">
+      <h2>模块 4 · 图片上传管理</h2>
+      <div class="btn-grid">
+        <label class="btn btn-upload">选择本地图片
+          <input type="file" id="fileInput" accept="image/*" multiple />
+        </label>
+        <button class="btn" id="loadUrlBtn">加载 URL 图片</button>
+        <button class="btn" id="copyLinkBtn">复制当前图片链接</button>
+      </div>
+      <div class="input-row">
+        <input type="text" id="urlInput" placeholder="粘贴网络图片地址，如 https://example.com/a.jpg" />
+      </div>
+    </section>
+
+    <!-- 附加：一键重置 -->
+    <div class="reset-row">
+      <button class="btn-reset" id="resetBtn">一 键 重 置</button>
+    </div>
+  </aside>
+</div>
+
+<!-- 轻提示 -->
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+/* ==========================================================================
+   1. 常量与全局状态
+   ========================================================================== */
+const CARD_COUNT = 8;      // 卡片总数：一圈 8 张
+const STEP = 45;           // 每张卡片步进角度：360 / 8 = 45°
+
+/* 初始状态：一键重置就以它为基准 */
+const DEFAULT_STATE = {
+  theme: 'dark',
+  interactions: {
+    auto: true,        // 自动循环轮播
+    drag: true,        // 鼠标拖拽旋转
+    wheel: false,      // 鼠标滚轮控制旋转
+    hoverPause: true,  // 鼠标悬停暂停轮播
+    arrows: true,      // 左右切换箭头
+    dots: true,        // 底部圆点指示器
+    damping: true      // 弹性阻尼平滑动画
+  },
+  effects: {
+    particles: false,  // 粒子动态背景
+    stars: false,      // 星空背景
+    glowBorder: false, // 卡片流光边框
+    tilt: false,       // 卡片视差倾斜
+    hoverLift: false,  // 卡片悬浮上浮
+    fadein: true       // 图片淡入加载动画
+  },
+  images: []           // 用户自定义图片（前 8 张），空数组表示全部使用占位图
+};
+
+/* 深拷贝，避免修改到默认常量 */
+let state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+
+/* 仓库图片目录：把图片提交到 GitHub 仓库的 images/ 目录后，
+   所有访问者都能看到同一批图（GitHub Pages 不支持目录列表，
+   所以优先读 manifest.json，其次按 1.jpg ~ 8.jpg 探测）。
+   注意：使用相对路径，兼容 GitHub Pages 项目站点的子路径（/<仓库名>/）。 */
+const REPO_IMG_DIR = 'images';
+/* 与 state.images 平行：repoImages[i] 表示第 i 张卡片命中的仓库图片 */
+let repoImages = new Array(CARD_COUNT).fill(null);
+
+/* 轮播运行数据 */
+let angle = 0;           // 环形容器当前 rotateY 角度
+let index = 0;           // 当前正前方的卡片下标
+let timer = null;        // 自动轮播定时器
+let hoverPaused = false; // 鼠标悬停时暂停自动轮播
+let dragging = false;    // 是否正在拖拽
+let dragStartX = 0;      // 拖拽起点 X
+let dragStartAngle = 0;  // 拖拽起点角度
+
+/* DOM 引用 */
+const stage = document.getElementById('stage');
+const ring = document.getElementById('ring');
+const dotsBox = document.getElementById('dots');
+const counterEl = document.getElementById('counter');
+const toastEl = document.getElementById('toast');
+const fileInput = document.getElementById('fileInput');
+const urlInput = document.getElementById('urlInput');
+const loadUrlBtn = document.getElementById('loadUrlBtn');
+const resetBtn = document.getElementById('resetBtn');
+const prevBtn = document.getElementById('prevBtn');
+const nextBtn = document.getElementById('nextBtn');
+const copyLinkBtn = document.getElementById('copyLinkBtn');
+
+/* ==========================================================================
+   2. 事件绑定器：统一管理监听器，关闭功能时真正“解绑”
+      使用 AbortController，abort() 后对应监听器全部失效
+   ========================================================================== */
+const Binder = {
+  groups: {},
+  bind(name, list) {
+    this.unbind(name);
+    const controller = new AbortController();
+    list.forEach(({ el, type, fn, opts }) => {
+      if (el) el.addEventListener(type, fn, Object.assign({}, opts, { signal: controller.signal }));
+    });
+    this.groups[name] = controller;
+  },
+  unbind(name) {
+    if (this.groups[name]) {
+      this.groups[name].abort();
+      delete this.groups[name];
+    }
+  }
+};
+
+/* ==========================================================================
+   3. 默认占位图：用内联 SVG 生成，避免依赖任何外部资源
+   ========================================================================== */
+function placeholder(i) {
+  const hues = [215, 265, 320, 175, 18, 45, 150, 195];
+  const h = hues[i % hues.length];
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420">' +
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="hsl(' + h + ',72%,56%)"/>' +
+    '<stop offset="1" stop-color="hsl(' + ((h + 45) % 360) + ',70%,34%)"/>' +
+    '</linearGradient></defs>' +
+    '<rect width="640" height="420" fill="url(#g)"/>' +
+    '<circle cx="320" cy="175" r="72" fill="rgba(255,255,255,.22)"/>' +
+    '<text x="320" y="200" font-size="76" font-family="Arial" font-weight="bold" fill="#ffffff" text-anchor="middle">' + (i + 1) + '</text>' +
+    '<text x="320" y="335" font-size="34" font-family="Arial" fill="rgba(255,255,255,.9)" text-anchor="middle">图片 ' + (i + 1) + '</text>' +
+    '</svg>';
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+/* ==========================================================================
+   4. 构建卡片 DOM（8 张，--d 从 0 到 7）
+   ========================================================================== */
+const cardImgs = [];
+for (let i = 0; i < CARD_COUNT; i++) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.style.setProperty('--d', i); // 关键：CSS 变量 --d 决定卡片在圆周上的位置
+
+  const inner = document.createElement('div');
+  inner.className = 'card-inner';
+
+  const img = document.createElement('img');
+  img.className = 'main';
+  img.alt = '轮播图片 ' + (i + 1);
+  img.loading = 'lazy';
+
+  const caption = document.createElement('div');
+  caption.className = 'card-caption';
+  caption.innerHTML = '<span>' + String(i + 1).padStart(2, '0') + '</span><span>图片 ' + (i + 1) + '</span>';
+
+  inner.appendChild(img);
+  inner.appendChild(caption);
+  card.appendChild(inner);
+  ring.appendChild(card);
+  cardImgs.push(img);
+}
+
+/* 构建底部圆点 */
+const dotEls = [];
+for (let i = 0; i < CARD_COUNT; i++) {
+  const d = document.createElement('button');
+  d.className = 'dot';
+  d.setAttribute('aria-label', '跳转到第 ' + (i + 1) + ' 张');
+  d.addEventListener('click', () => goTo(i));
+  dotsBox.appendChild(d);
+  dotEls.push(d);
+}
+
+/* ==========================================================================
+   5. 轮播核心逻辑
+   ========================================================================== */
+/* 只修改环形容器的 rotateY，实现整体旋转（不单独移动每张卡片） */
+function render() {
+  ring.style.transform = 'rotateY(' + angle + 'deg)';
+}
+
+/* 由角度反推当前正前方的卡片下标 */
+function currentIndex() {
+  return ((-Math.round(angle / STEP)) % CARD_COUNT + CARD_COUNT) % CARD_COUNT;
+}
+
+/* 更新圆点高亮与计数器 */
+function updateDots() {
+  index = currentIndex();
+  dotEls.forEach((d, i) => d.classList.toggle('active', i === index));
+  counterEl.textContent = (index + 1) + ' / ' + CARD_COUNT;
+}
+
+/* 切换到指定卡片：走最短路径，避免反向转一大圈 */
+function goTo(i) {
+  let diff = ((i - currentIndex()) % CARD_COUNT + CARD_COUNT) % CARD_COUNT;
+  if (diff > CARD_COUNT / 2) diff -= CARD_COUNT;
+  angle += -diff * STEP; // 索引增大 → 角度减小
+  render();
+  updateDots();
+}
+
+/* 向前 / 向后步进一张 */
+function step(dir) { goTo(currentIndex() + dir); }
+
+/* ---- 自动循环轮播：开启时启动定时器，关闭时清除 ---- */
+function restartAuto() {
+  if (timer) { clearInterval(timer); timer = null; }
+  if (state.interactions.auto) {
+    timer = setInterval(() => { if (!hoverPaused) step(1); }, 2600);
+  }
+}
+
+/* ---- 拖拽旋转（同时兼容鼠标与触摸，基于 Pointer Events）---- */
+function onDown(e) {
+  if (e.target.closest('.arrow')) return; // 点击箭头时不进入拖拽
+  dragging = true;
+  dragStartX = e.clientX;
+  dragStartAngle = angle;
+  ring.classList.add('no-anim');          // 拖拽时关闭过渡，保证跟手
+  try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+}
+function onMove(e) {
+  if (!dragging) return;
+  angle = dragStartAngle + (e.clientX - dragStartX) * 0.28; // 0.28 为拖拽灵敏度
+  render();
+}
+function onUp() {
+  if (!dragging) return;
+  dragging = false;
+  ring.classList.remove('no-anim');
+  angle = Math.round(angle / STEP) * STEP; // 松手后吸附到最近的卡片
+  render();
+  updateDots();
+}
+
+/* ---- 滚轮控制旋转 ---- */
+function onWheel(e) {
+  e.preventDefault();
+  step(e.deltaY > 0 ? 1 : -1);
+}
+
+/* ---- 键盘左右方向键（附加便捷操作）---- */
+function onKey(e) {
+  if (e.key === 'ArrowLeft') step(-1);
+  else if (e.key === 'ArrowRight') step(1);
+}
+
+/* ---- 卡片视差倾斜：根据鼠标在舞台中的位置计算 X/Y 倾斜 ---- */
+function onTilt(e) {
+  if (dragging) return;
+  const r = stage.getBoundingClientRect();
+  const px = (e.clientX - r.left) / r.width - 0.5;
+  const py = (e.clientY - r.top) / r.height - 0.5;
+  stage.style.setProperty('--ry', (px * 9).toFixed(2) + 'deg');
+  stage.style.setProperty('--rx', (-py * 7).toFixed(2) + 'deg');
+}
+function clearTilt() {
+  stage.style.setProperty('--rx', '0deg');
+  stage.style.setProperty('--ry', '0deg');
+}
+
+/* 根据当前开关状态，绑定 / 解绑对应事件（关闭即解绑） */
+function bindInteractionEvents() {
+  ['drag', 'wheel', 'hover', 'tilt', 'keyboard'].forEach(k => Binder.unbind(k));
+
+  if (state.interactions.drag) {
+    Binder.bind('drag', [
+      { el: stage, type: 'pointerdown', fn: onDown },
+      { el: stage, type: 'pointermove', fn: onMove },
+      { el: stage, type: 'pointerup', fn: onUp },
+      { el: stage, type: 'pointercancel', fn: onUp }
+    ]);
+  }
+  if (state.interactions.wheel) {
+    Binder.bind('wheel', [
+      { el: stage, type: 'wheel', fn: onWheel, opts: { passive: false } }
+    ]);
+  }
+  if (state.interactions.hoverPause) {
+    Binder.bind('hover', [
+      { el: stage, type: 'mouseenter', fn: () => { hoverPaused = true; } },
+      { el: stage, type: 'mouseleave', fn: () => { hoverPaused = false; } }
+    ]);
+  }
+  if (state.effects.tilt) {
+    Binder.bind('tilt', [
+      { el: stage, type: 'pointermove', fn: onTilt },
+      { el: stage, type: 'pointerleave', fn: clearTilt }
+    ]);
+  }
+  Binder.bind('keyboard', [{ el: document, type: 'keydown', fn: onKey }]);
+}
+
+/* ==========================================================================
+   6. 动态背景：粒子 / 星空（Canvas 实现，关闭时停止动画并清空画布）
+   ========================================================================== */
+const canvas = document.getElementById('bgCanvas');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0;
+let parts = [], starField = [], shooting = null, shootTimer = 0;
+let bgRaf = null;
+
+function resizeCanvas() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+
+/* 生成粒子与星星的随机初始数据 */
+function buildBg() {
+  parts = Array.from({ length: 70 }, () => ({
+    x: Math.random() * W, y: Math.random() * H,
+    r: Math.random() * 2 + 0.6,
+    vx: (Math.random() - 0.5) * 0.25,
+    vy: -(Math.random() * 0.35 + 0.08),
+    a: Math.random() * 0.5 + 0.15
+  }));
+  starField = Array.from({ length: 130 }, () => ({
+    x: Math.random() * W, y: Math.random() * H,
+    r: Math.random() * 1.4 + 0.3,
+    p: Math.random() * Math.PI * 2,
+    s: Math.random() * 1.5 + 0.5
+  }));
+}
+
+/* 粒子：缓慢上浮的发光圆点 */
+function drawParticles() {
+  const acc = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#6c8cff';
+  ctx.save();
+  ctx.fillStyle = acc;
+  ctx.shadowColor = acc;
+  ctx.shadowBlur = 8;
+  for (const p of parts) {
+    p.x += p.vx; p.y += p.vy;
+    if (p.y < -10) { p.y = H + 10; p.x = Math.random() * W; }
+    if (p.x < -10) p.x = W + 10;
+    if (p.x > W + 10) p.x = -10;
+    ctx.globalAlpha = p.a;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* 星空：闪烁的星星 + 偶尔划过的流星 */
+function drawStars(t) {
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  for (const s of starField) {
+    ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(t / 1000 * s.s + s.p));
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  if (shootTimer <= 0 && Math.random() < 0.004) {
+    shooting = { x: Math.random() * W * 0.7 + W * 0.15, y: Math.random() * H * 0.3, life: 1 };
+    shootTimer = 300;
+  }
+  shootTimer--;
+  if (shooting) {
+    shooting.x += 9; shooting.y += 4; shooting.life -= 0.02;
+    ctx.save();
+    ctx.globalAlpha = Math.max(shooting.life, 0);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(shooting.x, shooting.y);
+    ctx.lineTo(shooting.x - 70, shooting.y - 32);
+    ctx.stroke();
+    ctx.restore();
+    if (shooting.life <= 0) shooting = null;
+  }
+}
+
+/* 背景动画主循环：只在有特效开启时运行 */
+function bgLoop(t) {
+  ctx.clearRect(0, 0, W, H);
+  if (state.effects.stars) drawStars(t || 0);
+  if (state.effects.particles) drawParticles();
+  bgRaf = requestAnimationFrame(bgLoop);
+}
+
+/* 根据开关状态启动 / 停止背景动画 */
+function syncBg() {
+  const need = state.effects.stars || state.effects.particles;
+  if (need) {
+    if (!bgRaf) bgRaf = requestAnimationFrame(bgLoop);
+  } else if (bgRaf) {
+    cancelAnimationFrame(bgRaf);
+    bgRaf = null;
+    ctx.clearRect(0, 0, W, H);
+  }
+}
+
+/* ==========================================================================
+   7. 图片管理：仓库图片 / 本地上传 / 网络 URL / 降级处理
+   ========================================================================== */
+/* 从仓库 images/ 目录加载图片，让所有访问者看到同一批图。
+   优先读取 images/manifest.json（内容为文件名数组，可指定顺序），
+   读不到则按 images/1.jpg ~ images/8.jpg 依次探测，缺失的卡片保留占位图。 */
+async function loadRepoImages() {
+  let list = null;
+  try {
+    const res = await fetch(REPO_IMG_DIR + '/manifest.json', { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) list = data;
+    }
+  } catch (_) { /* 无 manifest 或请求失败，走下方探测 */ }
+
+  const candidates = list
+    ? list.slice(0, CARD_COUNT).map(name => REPO_IMG_DIR + '/' + name)
+    : Array.from({ length: CARD_COUNT }, (_, i) => REPO_IMG_DIR + '/' + (i + 1) + '.jpg');
+
+  // 逐张预检：只有真正能加载的图片才占用卡片位，避免出现裂图
+  const slots = new Array(CARD_COUNT).fill(null);
+  await Promise.all(candidates.map((src, i) => new Promise(resolve => {
+    const probe = new Image();
+    probe.onload = () => { slots[i] = src; resolve(); };
+    probe.onerror = () => resolve();
+    probe.src = src;
+  })));
+  repoImages = slots;
+}
+
+/* 设置某张卡片图片，附带加载失败降级（换回占位图，不出现裂图） */
+function setCardImage(i, src) {
+  const img = cardImgs[i];
+  img.dataset.fb = '';              // 重置降级标记
+  img.classList.remove('loaded');   // 重新触发淡入
+  img.onload = () => { img.classList.add('loaded'); };
+  img.onerror = () => {
+    if (img.dataset.fb === '1') return; // 占位图也失败则不再循环
+    img.dataset.fb = '1';
+    img.src = placeholder(i);
+  };
+  img.src = src;
+}
+
+/* 应用当前图片列表，优先级：本地上传 > 仓库图片 > 占位图 */
+function applyImages() {
+  for (let i = 0; i < CARD_COUNT; i++) {
+    setCardImage(i, state.images[i] || repoImages[i] || placeholder(i));
+  }
+}
+
+/* 本地多选上传：FileReader 读取为 DataURL，仅存在浏览器内存 */
+fileInput.addEventListener('change', () => {
+  const files = Array.from(fileInput.files || []).filter(f => f.type.startsWith('image/')).slice(0, CARD_COUNT);
+  if (!files.length) { toast('未选择有效的图片文件'); return; }
+
+  const urls = [];
+  let done = 0;
+  files.forEach((file, idx) => {
+    const reader = new FileReader();
+    reader.onload = () => { urls[idx] = reader.result; if (++done === files.length) finish(); };
+    reader.onerror = () => { if (++done === files.length) finish(); };
+    reader.readAsDataURL(file);
+  });
+  function finish() {
+    state.images = urls.filter(Boolean).slice(0, CARD_COUNT);
+    applyImages();
+    toast('已加载 ' + state.images.length + ' 张本地图片（仅保存在浏览器内存）');
+  }
+  fileInput.value = ''; // 允许重复选择同一批文件
+});
+
+/* 网络 URL 加载：先预检，成功后填入第一个空位；都满则替换当前正前方卡片 */
+loadUrlBtn.addEventListener('click', () => {
+  const url = urlInput.value.trim();
+  if (!url) { toast('请输入图片 URL'); return; }
+  const probe = new Image();
+  probe.onload = () => {
+    let idx = -1;                                    // 第一个尚未设置的卡片
+    for (let i = 0; i < CARD_COUNT; i++) {
+      if (!state.images[i]) { idx = i; break; }
+    }
+    if (idx === -1) idx = currentIndex();            // 都满了则替换正前方卡片
+    state.images[idx] = url;
+    state.images = state.images.slice(0, CARD_COUNT);
+    applyImages();
+    toast('网络图片已设置');
+  };
+  probe.onerror = () => toast('图片加载失败，已保留原图');
+  probe.src = url;
+});
+
+/* 复制当前正前方卡片的图片直链（仅网络图片可复制，本地 DataURL 无意义） */
+copyLinkBtn.addEventListener('click', async () => {
+  const src = cardImgs[currentIndex()].getAttribute('src') || '';
+  if (!/^https?:\/\//i.test(src)) {
+    toast('当前为本地图片，无直链可复制；可用“加载 URL 图片”填入网络地址');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(src);
+    toast('图片链接已复制到剪贴板');
+  } catch (_) {
+    toast('复制失败，请手动复制');
+  }
+});
+
+/* ==========================================================================
+   8. 状态应用：把 state 同步到 DOM（主题 / 开关 / 类名 / 事件 / 定时器）
+   ========================================================================== */
+function applyState() {
+  /* 主题 */
+  document.body.dataset.theme = state.theme;
+
+  /* 交互类名 */
+  ring.classList.toggle('elastic', state.interactions.damping);
+  ring.classList.toggle('no-anim', false);
+  stage.classList.toggle('hide-arrows', !state.interactions.arrows);
+  dotsBox.classList.toggle('hide', !state.interactions.dots);
+
+  /* 特效类名 */
+  ring.classList.toggle('fx-glow', state.effects.glowBorder);
+  ring.classList.toggle('fx-lift', state.effects.hoverLift);
+  ring.classList.toggle('fx-no-fade', !state.effects.fadein);
+
+  /* 按钮高亮 */
+  document.querySelectorAll('[data-theme-btn]').forEach(b =>
+    b.classList.toggle('active', b.dataset.themeBtn === state.theme));
+  document.querySelectorAll('[data-interaction]').forEach(b =>
+    b.classList.toggle('active', !!state.interactions[b.dataset.interaction]));
+  document.querySelectorAll('[data-effect]').forEach(b =>
+    b.classList.toggle('active', !!state.effects[b.dataset.effect]));
+
+  /* 事件、定时器、背景 */
+  bindInteractionEvents();
+  restartAuto();
+  syncBg();
+}
+
+/* ==========================================================================
+   9. 控制面板交互绑定
+   ========================================================================== */
+/* 模块 1：主题单选 */
+document.querySelectorAll('[data-theme-btn]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.theme = btn.dataset.themeBtn;
+    applyState();
+  });
+});
+
+/* 模块 2：交互开关（多选） */
+document.querySelectorAll('[data-interaction]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const key = btn.dataset.interaction;
+    state.interactions[key] = !state.interactions[key];
+    applyState();
+  });
+});
+
+/* 模块 3：特效开关（可叠加） */
+document.querySelectorAll('[data-effect]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const key = btn.dataset.effect;
+    state.effects[key] = !state.effects[key];
+    applyState();
+  });
+});
+
+/* 左右箭头 */
+prevBtn.addEventListener('click', () => step(-1));
+nextBtn.addEventListener('click', () => step(1));
+
+/* 附加：一键重置 */
+resetBtn.addEventListener('click', () => {
+  state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  urlInput.value = '';
+  angle = 0;
+  hoverPaused = false;
+  clearTilt();
+  render();
+  applyImages();
+  applyState();
+  updateDots();
+  toast('已恢复全部初始状态');
+});
+
+/* ==========================================================================
+   10. 轻提示
+   ========================================================================== */
+let toastTimer = null;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+/* ==========================================================================
+   11. 初始化
+   ========================================================================== */
+window.addEventListener('resize', () => { resizeCanvas(); buildBg(); });
+resizeCanvas();
+buildBg();
+applyImages();   // 先铺占位图，保证首屏立刻有内容
+render();
+updateDots();
+applyState();    // 应用默认状态（主题、事件、定时器、背景）
+
+/* 异步加载仓库 images/ 目录中的图片，命中后覆盖对应卡片 */
+loadRepoImages().then(() => {
+  applyImages();
+  const n = repoImages.filter(Boolean).length;
+  if (n) toast('已从仓库 images/ 加载 ' + n + ' 张图片');
+});
+</script>
+</body>
+</html>
